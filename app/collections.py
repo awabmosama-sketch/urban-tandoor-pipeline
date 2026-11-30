@@ -40,6 +40,15 @@ DOCS_COLLECTIONS: tuple[str, ...] = (
     "document_chunks",
 )
 
+# Runtime conversation data. Deliberately NOT part of ALL_COLLECTIONS: JSON
+# ingestion, fingerprinting and `--wipe` must never delete guests' chats.
+CHAT_SESSIONS_COLLECTION = "chat_sessions"
+CHAT_MESSAGES_COLLECTION = "chat_messages"
+CHAT_COLLECTIONS: tuple[str, ...] = (
+    CHAT_SESSIONS_COLLECTION,
+    CHAT_MESSAGES_COLLECTION,
+)
+
 ALL_COLLECTIONS: tuple[str, ...] = (
     MENU_COLLECTIONS + INVENTORY_COLLECTIONS + DOCS_COLLECTIONS
 )
@@ -140,6 +149,15 @@ INDEX_SPECS: dict[str, list[tuple[tuple[str, ...], dict[str, Any]]]] = {
     "document_chunks": [
         (("chunk_id",), {"unique": True}),
         (("document_id",), {}),
+    ],
+    CHAT_SESSIONS_COLLECTION: [
+        (("session_id",), {"unique": True}),
+        (("user_id", "updated_at"), {}),
+    ],
+    CHAT_MESSAGES_COLLECTION: [
+        (("message_id",), {"unique": True}),
+        (("session_id", "seq"), {"unique": True}),
+        (("session_id", "created_at"), {}),
     ],
 }
 

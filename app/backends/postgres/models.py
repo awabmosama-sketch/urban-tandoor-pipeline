@@ -7,6 +7,10 @@ Foreign-key constraints are intentionally not declared at the database level:
 the JSON snapshots are the contract and are already validated by the parser.
 Omitting database FKs keeps ``utg-ingest --only menu`` order-independent (the
 menu domain references branches that live in the inventory domain).
+
+``ConversationSession`` / ``ConversationMessage`` are runtime chat data and are
+deliberately outside ``COLLECTION_MODELS`` so ingestion and ``--wipe`` never
+delete saved conversations.
 """
 from __future__ import annotations
 
@@ -14,7 +18,17 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import ARRAY, Column, Date, DateTime, Float, Numeric, Text, text
+from sqlalchemy import (
+    ARRAY,
+    Column,
+    Date,
+    DateTime,
+    Float,
+    Numeric,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, SQLModel
 
@@ -27,6 +41,8 @@ __all__ = [
     "BranchMenu",
     "BranchStock",
     "Category",
+    "ConversationMessage",
+    "ConversationSession",
     "Deal",
     "DealItem",
     "DocumentChunk",
@@ -344,6 +360,52 @@ class DocumentChunk(SQLModel, table=True):
         default_factory=dict,
         sa_column=Column(JSONB, nullable=False, server_default=text("'{}'::jsonb")),
     )
+
+
+class ConversationSession(SQLModel, table=True):
+    """A guest's conversation thread.
+
+    Deliberately outside ``COLLECTION_MODELS`` so domain ingest/wipe never
+    deletes saved conversations.
+    """
+
+    __tablename__ = "chat_sessions"
+
+    session_id: str = Field(primary_key=True, max_length=64, unique=True)
+    user_id: str = Field(max_length=64, index=True)
+    created_at: datetime = Field(
+        default_factory=_utcnow,
+        sa_type=DateTime(timezone=True),
+    )
+    updated_at: datetime = Field(
+        default_factory=_utcnow,
+        sa_type=DateTime(timezone=True),
+        index=True,
+    )
+    message_count: int = Field(default=0, ge=0)
+
+
+class ConversationMessage(SQLModel, table=True):
+    """One persisted turn in a ``ConversationSession``."""
+
+    __tablename__ = "chat_messages"
+    __table_args__ = (
+        UniqueConstraint("session_id", "seq", name="uq_chat_message_session_seq"),
+    )
+
+    message_id: str = Field(primary_key=True, max_length=64)
+    session_id: str = Field(max_length=64, index=True)
+    user_id: str = Field(max_length=64, index=True)
+    seq: int = Field(ge=1)
+    role: str = Field(max_length=16)
+    content: str = Field(sa_column=Column(Text, nullable=False))
+    created_at: datetime = Field(
+        default_factory=_utcnow,
+        sa_type=DateTime(timezone=True),
+        index=True,
+    )
+    model: str | None = Field(default=None, max_length=128)
+    latency_ms: int | None = Field(default=None, ge=0)
 
 
 class PipelineMeta(SQLModel, table=True):

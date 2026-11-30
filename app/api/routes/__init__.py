@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.routes import admin, health
+from app.api.routes import admin, conversation, health
 from app.config import get_settings
 
 # Data routes are backend-specific: MongoDB routes use Motor directly, while
@@ -48,6 +48,9 @@ async def api_root() -> dict:
             "admin_job_detail":     "/api/v1/admin/jobs/{job_id}",
             "admin_jobs_list":      "/api/v1/admin/jobs",
             "assistant_chat":       "/api/v1/assistant/chat",
+            "assistant_session":    "/api/v1/assistant/session",
+            "assistant_sessions":   "/api/v1/assistant/sessions",
+            "assistant_session_detail": "/api/v1/assistant/sessions/{session_id}",
         },
     }
 
@@ -58,3 +61,4 @@ api_router.include_router(inventory.router)
 api_router.include_router(search.router)
 api_router.include_router(admin.router)
 api_router.include_router(assistant.router)
+api_router.include_router(conversation.router)

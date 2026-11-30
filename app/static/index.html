@@ -132,6 +132,11 @@
         <div class="chat-intro">
           <p class="chat-kicker">Ask the pass</p>
           <p>Menu advice, availability, low stock — answered from this restaurant's data only.</p>
+          <div class="session-bar">
+            <span class="session-id">Session <code id="sessionId">—</code></span>
+            <button class="session-new" id="newSession" type="button" disabled>New session</button>
+          </div>
+          <div class="session-list" id="sessionList" aria-label="Saved conversations"></div>
           <div class="suggestions" id="suggestions"></div>
           <p class="model-note" id="modelNote">Loading configured language model…</p>
         </div>

@@ -70,7 +70,7 @@ async def session_scope() -> AsyncIterator[AsyncSession]:
 
 
 async def ensure_schema() -> None:
-    """Create the 20 tables if they do not exist yet.
+    """Create the 20 domain tables plus the 2 conversation tables if missing.
 
     ``create_all`` is idempotent and only creates missing tables. The schema is
     intentionally FK-free, so domain ingestion order does not matter.

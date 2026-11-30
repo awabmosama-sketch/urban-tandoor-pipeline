@@ -16,9 +16,14 @@
     activeCategory: "all",
     branchId: null,
     dishId: null,
+    sessionId: null,
+    sessions: [],
     history: [],
     busy: false,
   };
+  // Chat must not race the cookie bootstrap: the first request decides which
+  // session ID the browser owns, so wait for `/assistant/session` to settle.
+  let sessionReady = false;
 
   /* ---------------- helpers ---------------- */
 
@@ -466,6 +471,8 @@
 
   /* ---------------- concierge ---------------- */
 
+  const GREETING = "Good evening. Ask me what to eat, what's running low, or what we can promise at either branch.";
+
   const SUGGESTIONS = [
     "What should I order for two?",
     "Which dishes are running low tonight?",
@@ -500,6 +507,126 @@
       note.textContent = `Powered by ${model} via ${names[provider]}. The key never leaves the server.`;
     } catch (err) {
       note.textContent = `Could not load language model details: ${err.message}`;
+    }
+  }
+
+  /* ---------------- conversation sessions ---------------- */
+
+  const shortId = (id) => {
+    const value = String(id || "");
+    return value.length > 13 ? `${value.slice(0, 8)}…${value.slice(-4)}` : value;
+  };
+
+  function setSessionLabel(id) {
+    const label = $("#sessionId");
+    if (!label) return;
+    label.textContent = id || "—";
+    label.title = id || "";
+  }
+
+  function renderMessages(messages) {
+    const box = $("#messages");
+    if (!box) return;
+    box.innerHTML = "";
+    if (!messages.length) {
+      addMessage("assistant", GREETING);
+      return;
+    }
+    messages.forEach((msg) => addMessage(msg.role, msg.content));
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function renderSessionList() {
+    const list = $("#sessionList");
+    if (!list) return;
+    if (!state.sessions.length) {
+      list.innerHTML = "";
+      return;
+    }
+    list.innerHTML = state.sessions.map((session) => {
+      const when = new Date(session.updated_at).toLocaleString();
+      return `
+        <button type="button" data-session-id="${esc(session.session_id)}"
+          data-active="${session.session_id === state.sessionId}">
+          ${esc(shortId(session.session_id))}
+          <small>${session.message_count} message${session.message_count === 1 ? "" : "s"} · ${esc(when)}</small>
+        </button>
+      `;
+    }).join("");
+    list.onclick = (event) => {
+      const btn = event.target.closest("button[data-session-id]");
+      if (!btn || state.busy || btn.dataset.sessionId === state.sessionId) return;
+      openSession(btn.dataset.sessionId);
+    };
+  }
+
+  function applySession(detail) {
+    state.sessionId = detail.session_id;
+    state.history = (detail.messages || []).map((msg) => ({
+      role: msg.role,
+      content: msg.content,
+    })).slice(-12);
+    setSessionLabel(state.sessionId);
+    renderMessages(detail.messages || []);
+    renderSessionList();
+  }
+
+  async function loadSessions() {
+    try {
+      const data = await api("/assistant/sessions");
+      state.sessions = data.sessions || [];
+      renderSessionList();
+    } catch {
+      /* session history is a convenience; never block chat on it */
+    }
+  }
+
+  async function initSession() {
+    const btn = $("#newSession");
+    const input = $("#chatInput");
+    const send = $("#chatForm button");
+    if (btn) btn.disabled = true;
+    if (input) input.disabled = true;
+    if (send) send.disabled = true;
+    try {
+      applySession(await api("/assistant/session"));
+      await loadSessions();
+    } catch (err) {
+      toast(`Could not load conversation: ${err.message}`);
+    } finally {
+      sessionReady = true;
+      if (btn) btn.disabled = false;
+      if (input) input.disabled = false;
+      if (send) send.disabled = false;
+    }
+  }
+
+  async function openSession(id) {
+    if (!sessionReady) return;
+    const btn = $("#newSession");
+    if (btn) btn.disabled = true;
+    try {
+      applySession(await api(`/assistant/sessions/${encodeURIComponent(id)}`));
+      toast("Saved conversation loaded.");
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function startNewSession() {
+    if (state.busy || !sessionReady) return;
+    const btn = $("#newSession");
+    if (btn) btn.disabled = true;
+    try {
+      applySession(await api("/assistant/session", { method: "POST" }));
+      await loadSessions();
+      toast("New conversation started. The old one is saved.");
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      if (btn) btn.disabled = false;
     }
   }
 
@@ -541,7 +668,7 @@
   }
 
   async function sendChat() {
-    if (state.busy) return;
+    if (state.busy || !sessionReady) return;
     const input = $("#chatInput");
     const form = $("#chatForm");
     const button = form ? $("button", form) : null;
@@ -561,15 +688,27 @@
     const started = performance.now();
 
     try {
-      const data = await api("/assistant/chat", {
+      const post = (sessionId) => api("/assistant/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message,
-          history: state.history.slice(-8),
+          session_id: sessionId || null,
           branch_id: state.branchId || null,
         }),
       });
+      let data;
+      try {
+        data = await post(state.sessionId);
+      } catch (err) {
+        // Cookies can be cleared in another tab; the server then rejects the
+        // old ID. Drop it and let the server issue a fresh session once.
+        if (err.status !== 404 || !state.sessionId) throw err;
+        state.sessionId = null;
+        state.history = [];
+        setSessionLabel(null);
+        data = await post(null);
+      }
       if (typing) typing.remove();
       addMessage("assistant", data.reply, {
         latencyMs: Number.isFinite(Number(data.latency_ms))
@@ -577,6 +716,13 @@
           : performance.now() - started,
       });
       state.history.push({ role: "assistant", content: data.reply });
+      state.history = state.history.slice(-12);
+      if (data.session_id && data.session_id !== state.sessionId) {
+        state.sessionId = data.session_id;
+        setSessionLabel(state.sessionId);
+      }
+      renderSessionList();
+      loadSessions();
     } catch (err) {
       if (typing) typing.remove();
       addMessage("assistant", err.message, {
@@ -728,6 +874,7 @@
     if (chatForm) {
       chatForm.onsubmit = (e) => { e.preventDefault(); sendChat(); };
     }
+    $("#newSession")?.addEventListener("click", startNewSession);
     if (chatInput) {
       chatInput.onkeydown = (e) => {
         if (e.key === "Enter" && !e.shiftKey) {
@@ -774,6 +921,7 @@
     renderSuggestions();
     wire();
     loadProviderInfo();
+    initSession();
     boot();
   });
 })();

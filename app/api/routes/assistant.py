@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request, Response
 
-from app.api.deps import DatabaseDep
+from app.api.deps import DatabaseDep, UserIdDep
 from app.config import get_settings
 from app.schemas.assistant import (
     AssistantProviderInfo,
@@ -13,8 +13,9 @@ from app.services.assistant_service import (
     AssistantBranchNotFound,
     AssistantError,
     AssistantUnavailable,
-    ask_concierge,
 )
+from app.services.conversation_errors import ConversationSessionNotFound
+from app.services.conversation_service import handle_chat
 from app.services.llm_client import get_provider_presentation
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
@@ -27,19 +28,27 @@ async def provider_info() -> AssistantProviderInfo:
 
 
 @router.post("/chat", response_model=AssistantResponse)
-async def chat(req: AssistantRequest, db: DatabaseDep) -> AssistantResponse:
-    """Grounded restaurant chat. Provider credentials stay server-side."""
+async def chat(
+    req: AssistantRequest,
+    request: Request,
+    response: Response,
+    db: DatabaseDep,
+    user_id: UserIdDep,
+) -> AssistantResponse:
+    """Grounded restaurant chat, persisted under the active session."""
     try:
-        output = await ask_concierge(
+        return await handle_chat(
             db,
-            message=req.message,
-            history=req.history,
-            branch_id=req.branch_id,
+            user_id=user_id,
+            request=request,
+            response=response,
+            req=req,
         )
+    except ConversationSessionNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AssistantBranchNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except AssistantUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except AssistantError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    return AssistantResponse(**output)

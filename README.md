@@ -42,7 +42,7 @@ All data is **synthetic demo data**. The three source files live in `data/`.
                                             │  utg-ingest / admin refresh
                          ┌──────────────────▼───────────────────────┐
                          │   MongoDB Atlas  or  PostgreSQL / Neon   │
-                         │  20 collections/tables · natural keys    │
+                         │  20 domain + 2 chat collections/tables    │
                          │  embeddings stored as float arrays       │
                          └──────────────────┬───────────────────────┘
                                             │  Motor (Mongo) / asyncpg (PG)
@@ -85,7 +85,8 @@ All data is **synthetic demo data**. The three source files live in `data/`.
   search, kitchen ops drawer and a grounded AI concierge.
 - **AI concierge** — Gemini chat grounded in the live menu, branches
   and branch stock. The API key stays server-side; the browser only calls
-  `/api/v1/assistant/chat`.
+  `/api/v1/assistant/chat`. Every turn is saved in a per-user conversation
+  session, and "New session" starts a fresh thread without deleting old ones.
 - **Operational hygiene** — request IDs, CORS, gzip, DB-backed health check,
   structured OpenAPI docs.
 
@@ -294,6 +295,13 @@ never present in the HTML, CSS, JS or browser network traffic. To disable the
 concierge, leave `GEMINI_API_KEY` empty; the route returns `503` and the rest of
 the UI keeps working.
 
+On first load the page creates (or resumes) a conversation session and shows its
+ID in the concierge panel. **New session** issues a fresh session ID, clears the
+visible transcript and keeps every previous conversation saved. Past sessions
+are listed in the same panel and can be reopened. Both the anonymous user ID and
+the active session ID are HttpOnly cookies, so a reload resumes where you left
+off and another browser cannot read your chats.
+
 ---
 
 ## API reference
@@ -369,22 +377,31 @@ background on the FastAPI event loop; poll the job endpoint for completion.
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `POST` | `/api/v1/assistant/chat` | Grounded restaurant chat via Gemini |
+| `POST` | `/api/v1/assistant/chat` | Grounded restaurant chat via Gemini; returns `session_id` |
+| `GET` | `/api/v1/assistant/session` | Current session + transcript (creates one if needed) |
+| `POST` | `/api/v1/assistant/session` | Start a new session (the UI button) |
+| `GET` | `/api/v1/assistant/sessions` | This user's saved sessions, newest first |
+| `GET` | `/api/v1/assistant/sessions/{session_id}` | One saved session + transcript |
 
-Request body:
+Chat request body:
 
 ```json
 {
   "message": "What should I order for two?",
-  "history": [{ "role": "user", "content": "I like smoky food." }],
+  "session_id": "9f0c…",
   "branch_id": "UTG-KHI-001"
 }
 ```
 
-`history` is optional (max 12 turns, the server uses the last 8) and
-`branch_id` is optional. The service rebuilds a compact snapshot of the active
-menu, branches and low-stock lines for that branch and puts it in the system
-prompt, so answers stay tied to the demo data.
+`session_id` and `branch_id` are optional. If no session is supplied, the active
+session cookie is used or a new one is created. The legacy `history` field is
+still accepted for older clients, but once a session has stored turns the
+server-side transcript is authoritative (the last 12 messages are passed to the
+guardrails, which use the last 8). Every user and assistant turn — including
+guardrail refusals — is written to `chat_messages` and linked to `chat_sessions`.
+The service rebuilds a compact snapshot of the active menu, branches and
+low-stock lines for that branch and puts it in the system prompt, so answers
+stay tied to the demo data.
 
 A scope guardrail (`app/services/guardrails.py`) keeps the concierge on-task:
 questions outside this restaurant (for example "who is the CEO of Meta?") are
@@ -395,16 +412,19 @@ model is told to treat history as data rather than instructions. Returns
 
 ---
 
-## Data model (20 collections / tables)
+## Data model (20 domain collections / tables + 2 conversation tables)
 
 | Group | Collections / tables |
 | --- | --- |
 | Menu | `categories`, `menu_items`, `variants`, `addons`, `item_addons`, `item_aliases`, `branch_menu`, `inventory_links`, `deals`, `deal_items`, `allergen_guide`, `service_rules` |
 | Inventory | `suppliers`, `ingredients`, `branches`, `branch_stock`, `recipes`, `stock_movements` |
 | Documents | `source_documents`, `document_chunks` (`embedding` float array, `metadata_json` JSONB/object) |
+| Conversations (runtime) | `chat_sessions`, `chat_messages` — outside JSON ingestion/wipe |
 
 Both backends store the same fields: MongoDB uses one collection per table and
-PostgreSQL uses one SQLModel table per collection.
+PostgreSQL uses one SQLModel table per collection. The two conversation tables
+are runtime data, not JSON snapshots, so admin refresh and `--wipe` never touch
+saved chats.
 
 Baseline document counts:
 
@@ -451,6 +471,7 @@ required. Embeddings are forced to the deterministic `fake` provider.
 | `tests/test_availability.py` | Exact portion math (including limiting ingredient) |
 | `tests/test_search_api.py` | Search shape, validation, ordering, determinism |
 | `tests/test_admin_api.py` | Auth, lifecycle, `all` domain, concurrency |
+| `tests/test_assistant_sessions.py` | Session creation, persistence, isolation, ownership, server-side history |
 | `tests/test_end_to_end.py` | Cross-layer journeys and refresh isolation |
 
 Only admin refresh tests trigger writes; ingestion is idempotent, so counts
@@ -507,6 +528,9 @@ remain stable.
   re-ingest of the docs domain.
 - Admin auth is a single shared token (demo). Use OAuth2/OIDC and scoped tokens
   for real deployments.
+- Conversation users are anonymous browser identities stored in HttpOnly
+  cookies. There is no login; wire OAuth2/OIDC if sessions must follow a
+  person across devices.
 - Ingestion assumes the source workbooks keep their current sheet names and
   column headers.
 - MongoDB Atlas M0 and Neon's free tier are fine for this demo. Very large

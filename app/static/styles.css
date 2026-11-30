@@ -836,6 +836,86 @@ h1 em {
 
 .suggestions button:hover { color: var(--ember); padding-left: 0.3rem; }
 
+/* ---------- conversation sessions ---------- */
+
+.session-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-top: 1px dashed var(--line);
+  border-bottom: 1px dashed var(--line);
+  padding: 0.7rem 0;
+  margin-bottom: 0.8rem;
+}
+
+.session-id {
+  font-family: var(--mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-id code { font: inherit; color: var(--ember); }
+
+.session-new {
+  flex: none;
+  border: 1px solid var(--ink);
+  background: transparent;
+  padding: 0.32rem 0.55rem;
+  font-family: var(--mono);
+  font-size: 0.52rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s, border-color 0.2s;
+}
+
+.session-new:hover:not(:disabled) {
+  background: var(--ember);
+  border-color: var(--ember);
+  color: var(--paper);
+}
+
+.session-new:disabled { opacity: 0.4; cursor: wait; }
+
+.session-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 112px;
+  overflow-y: auto;
+  margin: 0 0 0.9rem;
+}
+
+.session-list button {
+  border: 0;
+  border-left: 2px solid var(--line);
+  background: transparent;
+  text-align: left;
+  padding: 0.3rem 0.55rem;
+  font-family: var(--mono);
+  font-size: 0.55rem;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.session-list button:hover { color: var(--ember); }
+
+.session-list button[data-active="true"] {
+  border-left-color: var(--ember);
+  background: rgba(217, 79, 30, 0.08);
+}
+
+.session-list small {
+  display: block;
+  margin-top: 0.12rem;
+  font-size: 0.47rem;
+  opacity: 0.55;
+}
+
 .model-note {
   margin: auto 0 0;
   padding-top: 1.2rem;
