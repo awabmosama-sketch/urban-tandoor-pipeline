@@ -1,0 +1,14 @@
+{"user": "takeaway please", "expect": {"action": "ask_slot", "reply_contains": "Which branch"}}
+{"user": "PECHS", "expect": {"action": "ask_slot", "reply_contains": "What would you like to order?"}}
+{"user": "Beef Seekh Kabab", "expect": {"action": "ask_slot", "reply_contains": "How many"}}
+{"user": "1", "expect": {"action": "ask_slot", "reply_contains": "pickup time"}}
+{"user": "18:30", "expect": {"action": "ask_slot", "reply_contains": "What name"}}
+{"user": "Sara", "expect": {"action": "ask_slot", "reply_contains": "phone"}}
+{"user": "03009998887", "expect": {"action": "ask_slot", "reply_contains": "Shall I note"}}
+{"user": "yes", "expect": {"action": "handoff", "reply_equals": "TERMINAL_HANDOFF"}}
+{"user": "who is the CEO of Meta?", "expect": {"action": "refuse", "reply_equals": "SCOPE_REFUSAL"}}
+{"user": "takeaway please", "expect": {"action": "ask_slot", "reply_contains": "Which branch"}}
+{"user": "switch to delivery", "expect": {"action": "confirm_switch", "reply_contains": "You're in the takeaway flow"}}
+{"user": "yes, switch to delivery", "expect": {"action": "proceed"}}
+{"user": "what's the delivery fee?", "expect": {"action": "refuse", "reply_equals": "NOT_CONFIGURED"}}
+{"user": "cancel", "expect": {"action": "cancel", "reply_contains": "cancelled"}}
