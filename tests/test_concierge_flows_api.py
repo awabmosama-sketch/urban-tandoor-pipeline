@@ -1,0 +1,112 @@
+"""Flag-gated API integration for the concierge channel flows (thin, DB-backed).
+
+The pure decision logic is covered by ``tests/test_concierge_flows.py``. These
+tests only prove the two wiring points: the flag is off by default (today's
+behaviour) and, when on, the two ``ask_concierge`` copies return the fixed
+flow-guard reply before any provider call while the scope gate still wins.
+"""
+from __future__ import annotations
+
+import pytest
+
+from app.config import get_settings
+from app.services.guardrails import SCOPE_REFUSAL
+
+SESSION_URL = "/api/v1/assistant/session"
+CHAT_URL = "/api/v1/assistant/chat"
+
+
+@pytest.fixture(autouse=True)
+def _settings_cache():
+    """``get_settings`` is lru_cached: never leak a flag across tests."""
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+@pytest.fixture
+def flows_off(monkeypatch):
+    monkeypatch.delenv("CONCIERGE_FLOWS_ENABLED", raising=False)
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+@pytest.fixture
+def flows_on(monkeypatch):
+    monkeypatch.setenv("CONCIERGE_FLOWS_ENABLED", "true")
+    get_settings.cache_clear()
+    yield
+    monkeypatch.delenv("CONCIERGE_FLOWS_ENABLED", raising=False)
+    get_settings.cache_clear()
+
+
+async def _new_session(client) -> str:
+    response = await client.post(SESSION_URL)
+    assert response.status_code == 200, response.text
+    return response.json()["session_id"]
+
+
+@pytest.mark.asyncio
+async def test_flag_off_keeps_todays_provider_path(client, monkeypatch, flows_off):
+    from app.services import assistant_service
+
+    async def fake_generate(messages, *, settings):
+        return "Chicken Biryani is 420 PKR.", "fake-model"
+
+    monkeypatch.setattr(assistant_service, "generate_llm_reply", fake_generate)
+
+    session_id = await _new_session(client)
+    response = await client.post(
+        CHAT_URL,
+        json={"message": "I want delivery", "session_id": session_id},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["reply"] == "Chicken Biryani is 420 PKR."
+    assert body["model"] != "flow-guard"
+
+
+@pytest.mark.asyncio
+async def test_flag_on_flow_turn_returns_flow_guard_before_any_provider(
+    client, monkeypatch, flows_on
+):
+    from app.services import assistant_service
+
+    async def must_not_call(messages, *, settings):
+        raise AssertionError("flow turns must not call the LLM provider")
+
+    monkeypatch.setattr(assistant_service, "generate_llm_reply", must_not_call)
+
+    session_id = await _new_session(client)
+    response = await client.post(
+        CHAT_URL,
+        json={"message": "I want delivery", "session_id": session_id},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["model"] == "flow-guard"
+    assert "Which branch" in body["reply"]
+
+
+@pytest.mark.asyncio
+async def test_flag_on_off_topic_still_returns_scope_guard(client, monkeypatch, flows_on):
+    from app.services import assistant_service
+
+    async def must_not_call(messages, *, settings):
+        raise AssertionError("off-topic turns must not call the LLM provider")
+
+    monkeypatch.setattr(assistant_service, "generate_llm_reply", must_not_call)
+
+    session_id = await _new_session(client)
+    response = await client.post(
+        CHAT_URL,
+        json={"message": "who is the CEO of Meta?", "session_id": session_id},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["reply"] == SCOPE_REFUSAL
+    assert body["model"] == "scope-guard"

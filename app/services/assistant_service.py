@@ -134,12 +134,31 @@ async def ask_concierge(
     if not message or not is_in_scope(message, context.vocabulary):
         return with_latency(SCOPE_REFUSAL, "scope-guard")
 
+    if settings.concierge_flows_enabled:
+        from app.services.concierge_flows import apply_turn, flow_prompt
+
+        decision = apply_turn(
+            message,
+            history,
+            context=context,
+            enabled=settings.concierge_flows_enabled,
+        )
+        if decision.action != "proceed":
+            return with_latency(decision.reply or SCOPE_REFUSAL, "flow-guard")
+        system_prompt = SYSTEM_PROMPT + (
+            flow_prompt(decision.state) if decision.state.flow else ""
+        )
+    else:
+        system_prompt = SYSTEM_PROMPT
+
     if branch_id:
         branch = await db.branches.find_one({"branch_id": branch_id})
         if branch is None:
             raise AssistantBranchNotFound(f"Unknown branch: {branch_id}")
 
-    messages = build_messages(context, history, message)
+    messages = build_messages(
+        context, history, message, system_prompt=system_prompt
+    )
     try:
         reply, model = await generate_llm_reply(messages, settings=settings)
     except LLMConfigurationError as exc:

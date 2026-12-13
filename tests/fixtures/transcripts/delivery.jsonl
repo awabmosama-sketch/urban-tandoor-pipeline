@@ -1,0 +1,14 @@
+{"user": "I want delivery", "expect": {"action": "ask_slot", "reply_contains": "Which branch"}}
+{"user": "PECHS", "expect": {"action": "ask_slot", "reply_contains": "What would you like to order?"}}
+{"user": "Chicken Biryani", "expect": {"action": "ask_slot", "reply_contains": "How many"}}
+{"user": "2", "expect": {"action": "ask_slot", "reply_contains": "What name"}}
+{"user": "Ali", "expect": {"action": "ask_slot", "reply_contains": "phone"}}
+{"user": "03001234567", "expect": {"action": "ask_slot", "reply_contains": "delivery address"}}
+{"user": "House 2, Street 3", "expect": {"action": "ask_slot", "reply_contains": "Shall I note"}}
+{"user": "yes", "expect": {"action": "handoff", "reply_equals": "TERMINAL_HANDOFF"}}
+{"user": "who is the CEO of Meta?", "expect": {"action": "refuse", "reply_equals": "SCOPE_REFUSAL"}}
+{"user": "I want delivery", "expect": {"action": "ask_slot", "reply_contains": "Which branch"}}
+{"user": "switch to dining", "expect": {"action": "confirm_switch", "reply_contains": "You're in the delivery flow"}}
+{"user": "yes, switch to dining", "expect": {"action": "proceed"}}
+{"user": "what's the minimum order?", "expect": {"action": "refuse", "reply_equals": "NOT_CONFIGURED"}}
+{"user": "cancel", "expect": {"action": "cancel", "reply_contains": "cancelled"}}

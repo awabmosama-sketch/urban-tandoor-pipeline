@@ -51,6 +51,12 @@ class Settings(BaseSettings):
     openai_base_url: str = "https://api.openai.com/v1"
     llm_timeout_s: float = Field(default=30.0, gt=0)
 
+    # Feature flag: concierge flows (delivery / dining / takeaway).
+    # Default OFF => production behavior byte-identical to today.
+    # NOTE: get_settings() is lru_cached. Any test that flips this via env
+    # MUST call get_settings.cache_clear() before and after.
+    concierge_flows_enabled: bool = False
+
     # Ingestion
     data_dir: str = "./data"
     # JSON is the canonical ingestion format. Export writes here; ingest reads here.

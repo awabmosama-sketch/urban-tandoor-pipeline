@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
+import os
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,6 +26,8 @@ from typing import Any
 from app.collections import DOCS_COLLECTIONS, INVENTORY_COLLECTIONS, MENU_COLLECTIONS
 from app.config import get_settings
 from app.services.ingest_lock import get_ingest_lock
+
+logger = logging.getLogger(__name__)
 
 DOMAIN_COLLECTIONS: dict[str, tuple[str, ...]] = {
     "menu": MENU_COLLECTIONS,
@@ -252,6 +256,13 @@ async def _watch_loop(poll_seconds: float, stop_event: asyncio.Event) -> None:
 def start_watcher() -> asyncio.Task | None:
     """Start the background JSON watcher. Safe to call more than once."""
     global _task, _stop
+    if os.environ.get("VERCEL"):
+        logger.info(
+            "[auto-ingest] watcher disabled on Vercel (VERCEL=%s); "
+            "data must be pre-ingested.",
+            os.environ["VERCEL"],
+        )
+        return None
     settings = get_settings()
     if not settings.auto_ingest_watch or (_task is not None and not _task.done()):
         return _task
