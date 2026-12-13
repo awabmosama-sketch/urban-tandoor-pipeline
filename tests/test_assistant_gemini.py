@@ -85,6 +85,7 @@ async def test_assistant_sends_grounded_prompt_to_gemini(db, monkeypatch):
         assistant_service,
         "get_settings",
         lambda: Settings(
+            llm_provider="gemini",
             gemini_api_key="test-key",
             gemini_model="gemini-test-model",
             gemini_timeout_s=7,

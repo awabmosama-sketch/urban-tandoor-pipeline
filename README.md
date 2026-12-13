@@ -207,6 +207,7 @@ MONGODB_DB=urban_tandoor
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI API base URL |
 | `GEMINI_TIMEOUT_S` | `30` | Gemini request timeout |
 | `LLM_TIMEOUT_S` | `30` | Groq and OpenAI request timeout |
+| `CONCIERGE_FLOWS_ENABLED` | `true` | Enforce the deterministic delivery, dining and takeaway flows |
 | `DATA_DIR` | `./data` | Source files directory |
 | `CHUNK_SIZE` | `800` | Document chunk size (characters) |
 | `CHUNK_OVERLAP` | `120` | Chunk overlap (characters) |
@@ -220,7 +221,17 @@ EMBEDDING_PROVIDER=fake
 ```
 
 Set `LLM_PROVIDER` and the matching API key to choose the concierge backend.
-The web page shows the configured model and provider automatically.
+In the Concierge settings, the web page checks Gemini, Groq and OpenAI live;
+only providers that pass a check can be selected. API keys remain server-side.
+
+The concierge starts channel-specific flows for delivery, dining and takeaway.
+It collects one detail at a time: delivery collects branch, items, quantities,
+name, phone and address; dining collects branch, guest count, date, time, name
+and phone; takeaway collects branch, items, quantities, pickup time, name and
+phone. Each flow asks the guest to confirm the collected details, then clearly
+hands off because this demo does not submit orders, take payment or book tables.
+Switching channels requires confirmation. Guests can request menu-grounded
+recommendations while choosing items; a suggestion is not treated as a selection.
 
 `FakeEmbedder` produces deterministic hash-based vectors. Retrieval structure
 is testable, but semantic relevance is **not** meaningful with this provider.

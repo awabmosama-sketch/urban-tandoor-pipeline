@@ -32,6 +32,22 @@ class AssistantProviderInfo(BaseModel):
     model: str
 
 
+class AssistantProviderChange(BaseModel):
+    provider: Literal["gemini", "groq", "openai"]
+
+
+class AssistantProviderStatus(BaseModel):
+    provider: Literal["gemini", "groq", "openai"]
+    model: str
+    available: bool
+    detail: str | None = None
+
+
+class AssistantProvidersInfo(BaseModel):
+    selected_provider: Literal["gemini", "groq", "openai"]
+    providers: list[AssistantProviderStatus]
+
+
 class ChatMessage(BaseModel):
     """One persisted turn in a conversation session."""
 

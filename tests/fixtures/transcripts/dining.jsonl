@@ -9,6 +9,6 @@
 {"user": "who is the CEO of Meta?", "expect": {"action": "refuse", "reply_equals": "SCOPE_REFUSAL"}}
 {"user": "I want to book a table", "expect": {"action": "ask_slot", "reply_contains": "Which branch"}}
 {"user": "switch to takeaway", "expect": {"action": "confirm_switch", "reply_contains": "You're in the dining flow"}}
-{"user": "yes, switch to takeaway", "expect": {"action": "proceed"}}
+{"user": "yes, switch to takeaway", "expect": {"action": "ask_slot", "reply_contains": "Which branch"}}
 {"user": "what's the lead time?", "expect": {"action": "refuse", "reply_equals": "NOT_CONFIGURED"}}
 {"user": "cancel", "expect": {"action": "cancel", "reply_contains": "cancelled"}}

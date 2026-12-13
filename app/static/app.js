@@ -495,18 +495,85 @@
     };
   }
 
+  const PROVIDER_NAMES = { gemini: "Gemini", groq: "Groq", openai: "OpenAI" };
+
+  function renderProviders(providers, selectedProvider) {
+    const wrap = $("#providerButtons");
+    const status = $("#providerStatus");
+    if (!wrap) return;
+    wrap.innerHTML = providers.map((provider) => `
+      <button type="button" data-provider="${esc(provider.provider)}"
+        aria-pressed="${provider.provider === selectedProvider}"
+        title="${esc(provider.detail || (provider.available ? "Ready" : "Unavailable"))}"
+        ${provider.available ? "" : "disabled"}>
+        ${esc(PROVIDER_NAMES[provider.provider] || provider.provider)}
+        <small>${provider.available ? "ready" : "offline"}</small>
+      </button>
+    `).join("");
+    if (status) {
+      status.textContent = providers.some((provider) => provider.available)
+        ? "Only providers passing a live API check can be selected."
+        : "No configured language model passed its live API check.";
+    }
+    wrap.onclick = async (event) => {
+      const button = event.target.closest("button[data-provider]");
+      if (!button || button.disabled || button.dataset.provider === selectedProvider) return;
+      const buttons = $$("button[data-provider]", wrap);
+      buttons.forEach((item) => { item.disabled = true; });
+      if (status) status.textContent = `Checking ${PROVIDER_NAMES[button.dataset.provider]}…`;
+      try {
+        const selected = await api("/assistant/provider", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ provider: button.dataset.provider }),
+        });
+        selectedProvider = selected.provider;
+        buttons.forEach((item) => {
+          const provider = providers.find((entry) => entry.provider === item.dataset.provider);
+          item.disabled = !provider || !provider.available;
+        });
+        buttons.forEach((item) => {
+          item.setAttribute("aria-pressed", String(item.dataset.provider === selectedProvider));
+        });
+        if (status) status.textContent = `${PROVIDER_NAMES[selectedProvider]} is now selected.`;
+        const note = $("#modelNote");
+        if (note) note.textContent =
+          `Powered by ${selected.model} via ${PROVIDER_NAMES[selectedProvider]}. The key stays on the server.`;
+      } catch (err) {
+        buttons.forEach((item) => {
+          const provider = providers.find((entry) => entry.provider === item.dataset.provider);
+          item.disabled = !provider || !provider.available;
+        });
+        if (status) status.textContent = err.message;
+      }
+    };
+  }
+
   async function loadProviderInfo() {
     const note = $("#modelNote");
     if (!note) return;
     try {
-      const { provider, model } = await api("/assistant/provider");
-      const names = { gemini: "Gemini", groq: "Groq", openai: "OpenAI" };
-      if (!names[provider] || !model) {
+      const data = await api("/assistant/providers");
+      const selected = data.providers.find((item) => item.provider === data.selected_provider);
+      if (!selected || !PROVIDER_NAMES[data.selected_provider]) {
         throw new Error("The configured language model is unavailable.");
       }
-      note.textContent = `Powered by ${model} via ${names[provider]}. The key never leaves the server.`;
+      renderProviders(data.providers, data.selected_provider);
+      note.textContent =
+        `Powered by ${selected.model} via ${PROVIDER_NAMES[data.selected_provider]}. The key stays on the server.`;
     } catch (err) {
       note.textContent = `Could not load language model details: ${err.message}`;
+      renderProviders(
+        Object.keys(PROVIDER_NAMES).map((provider) => ({
+          provider,
+          model: "",
+          available: false,
+          detail: "Provider status could not be checked.",
+        })),
+        "",
+      );
+      const status = $("#providerStatus");
+      if (status) status.textContent = "Provider checks could not be completed.";
     }
   }
 

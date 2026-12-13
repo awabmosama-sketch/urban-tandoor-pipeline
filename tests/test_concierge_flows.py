@@ -106,6 +106,60 @@ def test_derive_state_rebuilds_two_filled_slots():
     assert state.slots == {"branch": "PECHS", "items": "Chicken Biryani"}
 
 
+@pytest.mark.parametrize(
+    "message",
+    [
+        "recommend something for me",
+        "Something smoky and not too spicy.",
+    ],
+)
+def test_recommendation_request_does_not_consume_the_items_slot(message):
+    history = _delivery_history()
+    _turn("PECHS", history)
+
+    recommendation = apply_turn(
+        message,
+        history,
+        context=CONTEXT,
+        enabled=True,
+    )
+    history.extend(
+        [
+            ChatTurn(role="user", content=message),
+            ChatTurn(
+                role="assistant",
+                content="Chicken Biryani is a menu choice. Which item would you like?",
+            ),
+        ]
+    )
+    next_item = _turn("Chicken Biryani", history)
+
+    assert recommendation.action == "proceed"
+    assert recommendation.state.slots == {"branch": "PECHS"}
+    assert next_item.action == "ask_slot"
+    assert next_item.reply == "How many of each item?"
+
+
+def test_menu_name_that_matches_an_off_topic_token_stays_valid_in_active_flow():
+    context = GroundingContext(
+        text=CONTEXT.text,
+        vocabulary=CONTEXT.vocabulary + ("Tesla Burger",),
+    )
+    history = _delivery_history()
+    _turn("PECHS", history)
+
+    decision = apply_turn(
+        "Tesla Burger",
+        history,
+        context=context,
+        enabled=True,
+    )
+
+    assert decision.action == "ask_slot"
+    assert decision.reply == "How many of each item?"
+    assert decision.state.slots == {"branch": "PECHS", "items": "Tesla Burger"}
+
+
 def test_valid_branch_is_accepted_and_invalid_branch_is_reported():
     valid = validate_slots(
         Flow.DELIVERY, {"branch": "UTG-KHI-001"}, context=CONTEXT
@@ -181,7 +235,8 @@ def test_cross_flow_requires_confirmation_then_switches_with_clean_slots():
     assert asked.state.stage.value == "confirm_switch"
     assert asked.state.slots == {"branch": "PECHS"}
 
-    assert confirmed.action == "proceed"
+    assert confirmed.action == "ask_slot"
+    assert confirmed.reply == "Which branch — PECHS or Gulshan-e-Iqbal?"
     assert confirmed.state.flow is Flow.DINING
     assert confirmed.state.slots == {}
 

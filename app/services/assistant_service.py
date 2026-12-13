@@ -130,10 +130,7 @@ async def ask_concierge(
 
     context = await build_context(db, branch_id)
 
-    # Guardrail first: a refusal needs no provider key and no network call.
-    if not message or not is_in_scope(message, context.vocabulary):
-        return with_latency(SCOPE_REFUSAL, "scope-guard")
-
+    flow_state = None
     if settings.concierge_flows_enabled:
         from app.services.concierge_flows import apply_turn, flow_prompt
 
@@ -144,11 +141,20 @@ async def ask_concierge(
             enabled=settings.concierge_flows_enabled,
         )
         if decision.action != "proceed":
-            return with_latency(decision.reply or SCOPE_REFUSAL, "flow-guard")
+            model = (
+                "scope-guard"
+                if decision.reply == SCOPE_REFUSAL
+                else "flow-guard"
+            )
+            return with_latency(decision.reply or SCOPE_REFUSAL, model)
+        flow_state = decision.state if decision.state.flow is not None else None
         system_prompt = SYSTEM_PROMPT + (
             flow_prompt(decision.state) if decision.state.flow else ""
         )
     else:
+        # Without a channel flow, reject unrelated requests before any provider call.
+        if not message or not is_in_scope(message, context.vocabulary):
+            return with_latency(SCOPE_REFUSAL, "scope-guard")
         system_prompt = SYSTEM_PROMPT
 
     if branch_id:
@@ -170,6 +176,17 @@ async def ask_concierge(
 
     if not is_reply_in_scope(reply, context.vocabulary):
         return with_latency(SCOPE_REFUSAL, "scope-guard")
+
+    if flow_state is not None:
+        from app.services.concierge_flows import FlowDecision, enforce_boundary
+
+        bounded = enforce_boundary(
+            message,
+            FlowDecision("proceed", reply, flow_state),
+            state=flow_state,
+        )
+        if bounded.action != "proceed":
+            return with_latency(bounded.reply or SCOPE_REFUSAL, "flow-guard")
 
     reply = limit_reply_length(reply)
     return with_latency(reply, model)
