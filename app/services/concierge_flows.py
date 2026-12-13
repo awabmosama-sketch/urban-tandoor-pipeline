@@ -217,6 +217,12 @@ _ORDER_CONFIRMED_RE = re.compile(
     r"table is booked|payment (?:received|confirmed))\b",
     re.IGNORECASE,
 )
+_RECOMMENDATION_RE = re.compile(
+    r"\b(recommend(?:ation|ations)?|suggest(?:ion|ions)?|what should i (?:get|order)|"
+    r"something|anything|what(?:'s| is) good|best option|"
+    r"not too (?:spicy|hot)|mild|smoky)\b",
+    re.IGNORECASE,
+)
 
 # Slot tokens that belong to a channel the guest is NOT currently in. Seeing
 # one mid-flow means cross-flow drift, not a value for the current slot. Only
@@ -448,13 +454,18 @@ def classify_flow(message: str, state: FlowState | None = None) -> Flow | None:
     return _single_match(sanitize_message(message))
 
 
-def derive_state(history: Sequence[ChatTurn]) -> FlowState:
+def derive_state(
+    history: Sequence[ChatTurn],
+    *,
+    context: GroundingContext | None = None,
+) -> FlowState:
     """Rebuild flow state by replaying the stored transcript.
 
     It reads only role/content and applies the same deterministic triggers as
     ``apply_turn``. It does not validate slot values (``apply_turn`` sanitizes
     them with the live context), submit anything, or call a provider.
     """
+    vocabulary = context.vocabulary if context is not None else ()
     flow: Flow | None = None
     stage = Stage.IDLE
     slots: list[str] = []
@@ -482,7 +493,7 @@ def derive_state(history: Sequence[ChatTurn]) -> FlowState:
 
         if flow is not None and _asks_not_configured(text):
             continue
-        if flow is not None and not is_reply_in_scope(text):
+        if flow is not None and not is_reply_in_scope(text, vocabulary):
             continue
 
         matches = _flow_matches(text)
@@ -530,6 +541,12 @@ def derive_state(history: Sequence[ChatTurn]) -> FlowState:
                 stage = Stage.TERMINAL_HANDOFF
                 continue
             if len(slots) < len(order):
+                if (
+                    order[len(slots)] == "items"
+                    and _RECOMMENDATION_RE.search(text)
+                    and not _matches_menu(text, vocabulary)
+                ):
+                    continue
                 question = _slot_question(order[len(slots)])
                 following = _next_assistant(history, index)
                 if (
@@ -679,7 +696,13 @@ def flow_prompt(state: FlowState) -> str:
         "fee, lead time, table availability, payment or tax — say it is not "
         "configured on file. Never invent it.\n"
         "Never confirm an order, reservation or payment; this concierge cannot "
-        "submit them.\n"
+        "submit them. A completed flow only records the guest's details for this "
+        "demo; it never creates a booking or order.\n"
+        "When the guest asks for a recommendation while the item slot is missing, "
+        "this specific flow rule overrides the general broad-menu rule above: "
+        "recommend only dishes in RESTAURANT DATA, use their listed prices and "
+        "descriptions, then ask which item they want. Do not treat the suggestion "
+        "as their selection.\n"
         "The 40-word limit still applies."
     )
 
@@ -702,7 +725,7 @@ def apply_turn(
     if not enabled:
         return FlowDecision("proceed", None, FlowState())
 
-    state = _sanitize_state(derive_state(history), context)
+    state = _sanitize_state(derive_state(history, context=context), context)
 
     # The existing scope gate still runs first: off-topic never reaches a flow.
     if state.flow is None:
@@ -770,8 +793,8 @@ def apply_turn(
             and (_YES_RE.search(text) or re.search(r"\bswitch to\b", text, re.I))
         ):
             return FlowDecision(
-                "proceed",
-                None,
+                "ask_slot",
+                _slot_question(_SLOT_ORDER[target][0]),
                 FlowState(flow=target, stage=Stage.FLOW_ACTIVE, slots={}),
             )
         if target is not None and target is not state.flow:
@@ -842,6 +865,13 @@ def apply_turn(
             CONFIRM_DETAILS,
             replace(state, stage=Stage.AWAIT_CONFIRM),
         )
+
+    if (
+        next_slot == "items"
+        and _RECOMMENDATION_RE.search(text)
+        and not _matches_menu(text, context.vocabulary)
+    ):
+        return FlowDecision("proceed", None, state)
 
     error = _validate_slot(state.flow, next_slot, text, slots, context)
     if error is not None:

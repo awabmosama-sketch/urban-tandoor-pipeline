@@ -137,8 +137,15 @@
             <button class="session-new" id="newSession" type="button" disabled>New session</button>
           </div>
           <div class="session-list" id="sessionList" aria-label="Saved conversations"></div>
+          <div class="provider-settings">
+            <p class="provider-label">Language model settings</p>
+            <div class="provider-buttons" id="providerButtons" role="group" aria-label="Choose language model">
+              <span class="empty">Checking providers…</span>
+            </div>
+            <p class="provider-status" id="providerStatus" aria-live="polite"></p>
+          </div>
           <div class="suggestions" id="suggestions"></div>
-          <p class="model-note" id="modelNote">Loading configured language model…</p>
+          <p class="model-note" id="modelNote">Checking configured language model…</p>
         </div>
         <div class="chat">
           <div class="messages" id="messages">

@@ -16,6 +16,12 @@ SESSION_URL = "/api/v1/assistant/session"
 CHAT_URL = "/api/v1/assistant/chat"
 
 
+def test_concierge_flows_are_enabled_by_default():
+    from app.config import Settings
+
+    assert Settings(_env_file=None).concierge_flows_enabled is True
+
+
 @pytest.fixture(autouse=True)
 def _settings_cache():
     """``get_settings`` is lru_cached: never leak a flag across tests."""
@@ -26,7 +32,7 @@ def _settings_cache():
 
 @pytest.fixture
 def flows_off(monkeypatch):
-    monkeypatch.delenv("CONCIERGE_FLOWS_ENABLED", raising=False)
+    monkeypatch.setenv("CONCIERGE_FLOWS_ENABLED", "false")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
@@ -110,3 +116,71 @@ async def test_flag_on_off_topic_still_returns_scope_guard(client, monkeypatch, 
     body = response.json()
     assert body["reply"] == SCOPE_REFUSAL
     assert body["model"] == "scope-guard"
+
+
+@pytest.mark.asyncio
+async def test_recommendation_works_inside_locked_delivery_flow(client, monkeypatch, flows_on):
+    from app.services import assistant_service
+
+    provider_calls = []
+
+    async def fake_generate(messages, *, settings):
+        provider_calls.append(messages)
+        return (
+            "Chicken Biryani is listed on the menu. Which item would you like?",
+            "fake-model",
+        )
+
+    monkeypatch.setattr(assistant_service, "generate_llm_reply", fake_generate)
+    session_id = await _new_session(client)
+
+    for message in ("I want delivery", "PECHS"):
+        response = await client.post(
+            CHAT_URL,
+            json={"message": message, "session_id": session_id},
+        )
+        assert response.status_code == 200, response.text
+        if message == "PECHS":
+            assert response.json()["model"] == "flow-guard"
+            assert response.json()["reply"] == "What would you like to order?"
+
+    recommendation = await client.post(
+        CHAT_URL,
+        json={"message": "recommend something", "session_id": session_id},
+    )
+    assert recommendation.status_code == 200, recommendation.text
+    assert recommendation.json()["reply"].startswith("Chicken Biryani")
+    assert "Do not treat the suggestion as their selection." in provider_calls[0][0]["content"]
+
+    chosen_item = await client.post(
+        CHAT_URL,
+        json={"message": "Chicken Biryani", "session_id": session_id},
+    )
+    assert chosen_item.status_code == 200, chosen_item.text
+    assert chosen_item.json()["model"] == "flow-guard"
+    assert chosen_item.json()["reply"] == "How many of each item?"
+    assert len(provider_calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_llm_recommendation_cannot_claim_order_completion(client, monkeypatch, flows_on):
+    from app.services import assistant_service
+
+    async def fake_generate(messages, *, settings):
+        return "Your order is confirmed.", "fake-model"
+
+    monkeypatch.setattr(assistant_service, "generate_llm_reply", fake_generate)
+    session_id = await _new_session(client)
+    for message in ("I want delivery", "PECHS"):
+        await client.post(
+            CHAT_URL,
+            json={"message": message, "session_id": session_id},
+        )
+
+    response = await client.post(
+        CHAT_URL,
+        json={"message": "recommend something", "session_id": session_id},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["model"] == "flow-guard"
+    assert "can't submit orders" in response.json()["reply"]

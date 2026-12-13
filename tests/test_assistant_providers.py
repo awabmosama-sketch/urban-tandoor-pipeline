@@ -29,6 +29,54 @@ async def test_provider_endpoint_reports_config_without_exposing_credentials(
 
 
 @pytest.mark.asyncio
+async def test_provider_status_and_switch_require_live_availability(client, monkeypatch):
+    from app.api.routes import assistant as assistant_routes
+    from app.config import Settings
+
+    settings = Settings(
+        llm_provider="gemini",
+        gemini_api_key="gemini-secret",
+        groq_api_key="groq-secret",
+        openai_api_key="openai-secret",
+    )
+    monkeypatch.setattr(assistant_routes, "get_settings", lambda: settings)
+
+    async def fake_probe(provider, *, settings):
+        del settings
+        return provider != "groq", "Provider request failed." if provider == "groq" else None
+
+    monkeypatch.setattr(assistant_routes, "probe_provider", fake_probe)
+
+    status = await client.get("/api/v1/assistant/providers")
+    assert status.status_code == 200, status.text
+    body = status.json()
+    assert body["selected_provider"] == "gemini"
+    assert {row["provider"]: row["available"] for row in body["providers"]} == {
+        "gemini": True,
+        "groq": False,
+        "openai": True,
+    }
+    assert "gemini-secret" not in status.text
+    assert "groq-secret" not in status.text
+    assert "openai-secret" not in status.text
+
+    unavailable = await client.post(
+        "/api/v1/assistant/provider",
+        json={"provider": "groq"},
+    )
+    assert unavailable.status_code == 503
+    assert settings.llm_provider == "gemini"
+
+    selected = await client.post(
+        "/api/v1/assistant/provider",
+        json={"provider": "openai"},
+    )
+    assert selected.status_code == 200, selected.text
+    assert selected.json()["provider"] == "openai"
+    assert settings.llm_provider == "openai"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("provider", "url", "model", "key"),
     [

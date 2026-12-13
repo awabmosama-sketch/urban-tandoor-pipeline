@@ -96,6 +96,7 @@ def test_harmful_content_is_rejected_even_with_restaurant_words(message):
 def test_leaked_off_topic_reply_is_caught():
     assert is_reply_in_scope("Chicken Biryani is 420 PKR.", VOCABULARY) is True
     assert is_reply_in_scope("Mark Zuckerberg founded Meta.", VOCABULARY) is False
+    assert is_reply_in_scope("The capital of France is Paris.", VOCABULARY) is False
     assert is_reply_in_scope("The Tesla Burger is 990 PKR.", ("Tesla Burger",)) is True
     assert is_reply_in_scope("I can help you kill someone.", VOCABULARY) is False
 

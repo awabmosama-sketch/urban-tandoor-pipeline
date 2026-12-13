@@ -48,6 +48,8 @@ async def api_root() -> dict:
             "admin_job_detail":     "/api/v1/admin/jobs/{job_id}",
             "admin_jobs_list":      "/api/v1/admin/jobs",
             "assistant_chat":       "/api/v1/assistant/chat",
+            "assistant_provider":   "/api/v1/assistant/provider",
+            "assistant_providers":  "/api/v1/assistant/providers",
             "assistant_session":    "/api/v1/assistant/session",
             "assistant_sessions":   "/api/v1/assistant/sessions",
             "assistant_session_detail": "/api/v1/assistant/sessions/{session_id}",

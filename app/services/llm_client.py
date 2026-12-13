@@ -6,7 +6,11 @@ from typing import Literal
 
 from app.config import Settings
 from app.services.gemini_client import generate_gemini_reply
-from app.services.llm_errors import LLMConfigurationError
+from app.services.llm_errors import (
+    LLMConfigurationError,
+    LLMProviderError,
+    LLMTimeoutError,
+)
 from app.services.openai_compatible_client import generate_openai_compatible_reply
 
 Provider = Literal["gemini", "groq", "openai"]
@@ -92,4 +96,30 @@ async def generate_llm_reply(
         base_url=config.base_url,
         timeout_s=settings.llm_timeout_s,
     )
+
+
+async def probe_provider(
+    provider: Provider,
+    *,
+    settings: Settings,
+) -> tuple[bool, str | None]:
+    """Verify provider credentials, model configuration and live response."""
+    probe_settings = settings.model_copy(update={"llm_provider": provider})
+    try:
+        reply, _ = await generate_llm_reply(
+            [
+                {"role": "system", "content": "Reply with OK only."},
+                {"role": "user", "content": "Connection check."},
+            ],
+            settings=probe_settings,
+        )
+    except LLMConfigurationError:
+        return False, "Provider is not configured."
+    except LLMTimeoutError:
+        return False, "Provider request timed out."
+    except LLMProviderError:
+        return False, "Provider request failed."
+    if not reply.strip():
+        return False, "Provider returned an empty response."
+    return True, None
 
